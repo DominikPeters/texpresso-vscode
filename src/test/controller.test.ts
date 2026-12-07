@@ -150,6 +150,15 @@ test('controller isolates old process exits, reloads root settings, and retains 
     assert.equal(launches[3].at(-1), main.fileName);
     assert.equal(children[2].killed, true);
 
+    // VS Code disposes a root model no editor shows (e.g. one reached through
+    // `% !TeX root`). The preview keeps running from the file on disk.
+    (main as { isClosed: boolean }).isClosed = true;
+    listeners.get('close')!(main);
+    assert.equal(contexts.get('texpresso.running'), true, 'a disposed saved root keeps the preview');
+    assert.equal(children[3].killed, false);
+    assert.deepEqual(children[3].commands.at(-1)?.[0], 'close');
+    (main as { isClosed: boolean }).isClosed = false;
+
     const moved = path.join(path.dirname(main.fileName), '..', 'moved work', 'main.tex');
     const files = [{ oldUri: { fsPath: path.dirname(main.fileName) }, newUri: { fsPath: path.dirname(moved) } }];
     let renameReady: Promise<void> | undefined;
