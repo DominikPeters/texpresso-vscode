@@ -190,6 +190,12 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showErrorMessage('TeXpresso: Open a LaTeX document first.');
       return;
     }
+    if (document.isClosed && !document.isUntitled) {
+      // VS Code may have disposed a root it no longer shows. Restart from the
+      // current model so a reopened, unsaved buffer is not replaced by disk.
+      const disposed = document;
+      document = await Promise.resolve(vscode.workspace.openTextDocument(disposed.uri)).catch(() => disposed);
+    }
     if (checkRoot) {
       try {
         const session = activeSession;
@@ -435,15 +441,21 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidOpenTextDocument(document => running()?.sync.openDocument(document)),
     vscode.workspace.onDidCloseTextDocument(document => {
-      if (document === activeSession?.document) {
+      // This event reports a disposed text model, not a closed tab. VS Code
+      // disposes models that no editor shows a few minutes after their last
+      // use, such as a main file opened through `% !TeX root` while a chapter
+      // is edited, and on every language mode change. A saved root then falls
+      // back to its file on disk like any other source. Only an untitled root
+      // has no contents left to preview. Closing the panel stops the preview.
+      if (document === activeSession?.document && document.isUntitled) {
         if (pendingRename !== activeSession) {
-          stop();
+          void stop();
         }
-      } else {
-        const session = running();
-        session?.sync.closeDocument(document);
-        session?.dependencies.closed(document.uri.fsPath);
+        return;
       }
+      const session = running();
+      session?.sync.closeDocument(document);
+      session?.dependencies.closed(document.uri.fsPath);
     }),
     vscode.workspace.onWillRenameFiles(event => {
       const session = activeSession;
